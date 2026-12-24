@@ -1,5 +1,5 @@
-const version = 'headway-v23'
-const shell = ['./', 'app.js', 'pull.js', 'style.css', 'nunito.woff2', 'icon.svg', '192.png', '512.png', 'manifest.webmanifest']
+const version = 'headway-v24'
+const shell = ['./', 'app.js', 'pull.js', 'reorder.js', 'style.css', 'nunito.woff2', 'icon.svg', '192.png', '512.png', 'manifest.webmanifest']
   .map(path => new URL(path,self.registration.scope).pathname)
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(version).then(cache => cache.addAll(shell)))

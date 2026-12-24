@@ -2,7 +2,7 @@ const START = 12
 const THRESHOLD = 96
 const MIN_VISIBLE = 500
 
-const button = document.getElementById('refresh')
+let refreshBoard, isBusy
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const pill = document.createElement('div')
 pill.id = 'pullRefresh'
@@ -18,7 +18,7 @@ let hideTimer
 let refreshedAt = 0
 
 const atTop = () => window.scrollY <= 0
-const blocked = () => button.disabled || document.querySelector('dialog[open]') ||
+const blocked = () => isBusy() || document.querySelector('dialog[open]') ||
   (window.visualViewport?.scale ?? 1) > 1.01
 
 function show(text, progress) {
@@ -42,14 +42,10 @@ function cancel() {
   gesture = null
 }
 
-function refresh() {
+async function refresh() {
   show('Refreshing…', 1)
   refreshedAt = performance.now()
-  button.click()
-  if (!button.disabled) settle()
-}
-
-function settle() {
+  await refreshBoard()
   clearTimeout(hideTimer)
   hideTimer = setTimeout(hide, Math.max(0, MIN_VISIBLE - (performance.now() - refreshedAt)))
 }
@@ -57,7 +53,7 @@ function settle() {
 function onStart(event) {
   cancel()
   if (event.touches.length !== 1 || !atTop() || blocked()) return
-  if (event.target.closest?.('select, input, textarea, [contenteditable]')) return
+  if (event.target.closest?.('select, input, textarea, [contenteditable], [data-move]')) return
   const {clientX:x, clientY:y} = event.touches[0]
   gesture = {x, y, distance:0, pulling:false}
 }
@@ -88,17 +84,14 @@ function onEnd(event) {
   if (ready) refresh()
 }
 
-if (button) {
+export function enablePull(refresh, busy) {
+  refreshBoard = refresh
+  isBusy = busy
   document.body.append(pill)
   document.addEventListener('touchstart', onStart, {passive:true})
   document.addEventListener('touchmove', onMove, {passive:false})
   document.addEventListener('touchend', onEnd, {passive:false})
   document.addEventListener('touchcancel', cancel)
-  // The app may replace the touched node after a refresh, so later touch events would never bubble here.
-  new MutationObserver(() => {
-    if (button.disabled) cancel()
-    else settle()
-  }).observe(button, {attributes:true, attributeFilter:['disabled']})
   window.addEventListener('offline', cancel)
   document.addEventListener('visibilitychange', () => { if (document.hidden) cancel() })
 }

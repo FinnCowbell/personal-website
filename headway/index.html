@@ -10,14 +10,14 @@
       if (theme === 'dark' || theme === 'light') document.documentElement.style.colorScheme = theme
     } catch (error) { console.warn('Could not read theme', error) }
   </script>
-  <title>Headway · NYC Subway</title>
+  <title>Mind the Gap · NYC Subway</title>
+  <meta name="apple-mobile-web-app-title" content="Mind the Gap">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg">
   <link rel="apple-touch-icon" href="./192.png">
   <link rel="preload" href="./nunito.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.js"></script>
-  <script type="module" src="./pull.js"></script>
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
@@ -28,12 +28,11 @@
   </svg>
   <header>
     <div class="wrap bar">
-      <img src="./icon.svg" alt="" width="44" height="44"><h1>Headway</h1>
+      <img src="./icon.svg" alt="" width="44" height="44"><h1>Mind the Gap</h1>
       <button id="status" aria-expanded="false" aria-controls="updated" disabled>
         <b id="state">Connecting…</b>
         <span id="updated" class="tooltip"></span>
       </button>
-      <a class="mta" href="https://www.mta.info/" aria-label="Visit the MTA website" target="_blank" rel="noopener">MTA</a>
       <button id="favorites" aria-label="Show pinned lines only" aria-pressed="false" hidden><svg><use href="#pin"/></svg><span id="count"></span></button>
       <button id="options" aria-label="Display options and more" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><path d="M5 12h.1M12 12h.1M19 12h.1" stroke-width="4"/></svg></button>
     </div>
@@ -54,18 +53,22 @@
     </label>
       <label>Sort by
         <select aria-label="Sort lines" id="sort">
-          <option value="line">Line</option><option value="fast">Most frequent</option>
+          <option value="line">Line</option><option value="custom">Custom pins</option><option value="fast">Most frequent</option>
           <option value="slow">Least frequent</option><option value="gap">Most above schedule</option>
         </select>
       </label>
     <label>Show inactive express lines <input type="checkbox" id="showInactive"></label>
-    <button id="refresh">Refresh now</button>
-    <button id="about">About Headway</button>
+    <button id="about">About Mind the Gap</button>
   </dialog>
   <main class="wrap" aria-label="Train frequency">
+    <aside id="install" hidden>
+      <button id="installApp">Add Mind the Gap to Home Screen</button>
+      <button id="dismissInstall" aria-label="Dismiss install suggestion"><svg><use href="#close"/></svg></button>
+    </aside>
     <p id="notice" role="alert" hidden></p>
+    <div id="orderStatus" class="sr-only" role="status"></div>
     <div id="board"></div>
-    <footer>Estimates based on MTA data. Headway is independent and not affiliated with or endorsed by the MTA.</footer>
+    <footer>Estimates based on <a href="https://www.mta.info/" target="_blank" rel="noopener">MTA</a> data. Mind the Gap is independent and not affiliated with or endorsed by the MTA.</footer>
   </main>
   <dialog id="detailDialog">
     <form method="dialog"><button aria-label="Close"><svg><use href="#close"/></svg></button></form>

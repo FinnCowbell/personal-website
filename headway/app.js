@@ -1,3 +1,6 @@
+import {enablePull} from './pull.js'
+import {enableReorder} from './reorder.js'
+
 const $ = id => document.getElementById(id)
 const linesUrl = location.hostname === 'finnnav.in' ? 'https://dd-backend.finnnav.in/headway/api/lines' : './api/lines'
 const dialog = $('detailDialog')
@@ -8,28 +11,28 @@ const routes = [
   ['4','Lexington Avenue','Express','00975b'],
   ['5','Lexington Avenue','Express','00975b'],
   ['6','Lexington Avenue','Local','00975b'],
+  ['6X','Pelham Bay Park','Express','00975b','6'],
   ['7','Flushing','Local','a32b9b'],
+  ['7X','Flushing','Express','a32b9b','7'],
   ['A','8 Avenue','Express','1764bd'],
-  ['B','6 Avenue','Express','f56a21'],
   ['C','8 Avenue','Local','1764bd'],
-  ['D','6 Avenue','Express','f56a21'],
   ['E','8 Avenue','Local','1764bd'],
+  ['B','6 Avenue','Express','f56a21'],
+  ['D','6 Avenue','Express','f56a21'],
   ['F','Queens Blvd / 6 Av','Express / Local','f56a21'],
+  ['FX','Brooklyn','Express','f56a21','F'],
+  ['M','Queens Boulevard','Local','f56a21'],
   ['G','Crosstown','Local','78ae38'],
   ['J','Nassau Street','Local','996331'],
+  ['Z','Nassau Street','Express','996331'],
   ['L','14 St–Canarsie','Local','83868c'],
-  ['M','Queens Boulevard','Local','f56a21'],
   ['N','Broadway','Express','f8cb14'],
   ['Q','Broadway','Express','f8cb14'],
   ['R','Broadway','Local','f8cb14'],
   ['W','Broadway','Local','f8cb14'],
-  ['Z','Nassau Street','Express','996331'],
   ['GS','42 Street','Shuttle','74767c','S'],
   ['FS','Franklin Avenue','Shuttle','74767c','S'],
   ['H','Rockaway Park','Shuttle','74767c','S'],
-  ['6X','Pelham Bay Park','Express','00975b','6'],
-  ['7X','Flushing','Express','a32b9b','7'],
-  ['FX','Brooklyn','Express','f56a21','F'],
   ['SI','Staten Island','Railway','1764bd','SIR']
 ].map(([id,name,type,color,label=id],i) => ({id,name,type,color,label,i}))
 
@@ -49,7 +52,7 @@ function save(key, value) {
   }
 }
 
-const pins = new Set(stored('pins'))
+let pins = new Set(stored('pins'))
 const choices = stored('directions') ?? {}
 let compact = stored('compact') ?? false
 let pinnedOnly = false
@@ -92,11 +95,16 @@ function card(line, existing) {
     node.setAttribute('aria-label',`${trainName(line)}, ${line.name}`)
     node.style.setProperty('--line',`#${color}`)
     node.innerHTML = `<div class="open">
-        <button class="identity" data-pin="${id}">${identity(line)}</button>
+        <div class="heading">
+          <button class="identity" data-pin="${id}">${identity(line)}</button>
+          <button class="reverse" data-reverse="${id}">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h17l-5-5m6 13H4l5 5"/></svg>
+          </button>
+        </div>
         <span class="values"></span>
       </div>
-      <button class="reverse" data-reverse="${id}">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h17l-5-5m6 13H4l5 5"/></svg>
+      <button class="grip" data-move="${id}" aria-label="Reorder ${trainName(line)}. Drag or use arrow keys." hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h.1M15 6h.1M9 12h.1M15 12h.1M9 18h.1M15 18h.1" stroke-width="3.5"/></svg>
       </button>`
   }
   const value = minutes(line)
@@ -135,14 +143,15 @@ function card(line, existing) {
   }
   const varies = !!scheduledMinutes && scheduledGaps?.length > 1
   if (varies) hint += `${hint?' ':''}Next scheduled gaps: ${scheduledGaps.join(', ')} min.`
-  const percent = min => `${Math.min(min/30,1)*100}%`
+  const step = (1 + Math.floor(Math.max(liveMinutes ?? 0,scheduledMinutes ?? 0)/30))*10
+  const percent = min => `${min/(3*step)*100}%`
   const tag = hint ? 'button' : 'span'
   const captionClass = [missing && liveMinutes && 'unavailable', varies && 'varies'].filter(Boolean).join(' ')
   const values = `
       <span class="scale" aria-hidden="true">
         ${value?`<span class="duration" style="width:${percent(value)}"></span>`:''}
         ${liveMinutes && scheduledMinutes?`<span class="marker" style="left:${percent(scheduledMinutes)}"></span>`:''}
-        <span class="ticks"><span>0</span><span>10</span><span>20</span><span>30+ min</span></span>
+        <span class="ticks"><span>0</span><span>${step}</span><span>${step*2}</span><span>${step*3}</span></span>
       </span>
       <${tag} class="reading"${hint ? ` data-reading="${id}" aria-label="${value?`${prefix} ${amount} min`:'No interval'}, ${caption}" aria-expanded="false" aria-controls="hint-${id}" aria-describedby="hint-${id}"` : ''}>
         ${value?`<span class="prefix">${prefix}</span> `:''}<span class="metric${missing && !liveMinutes?' unavailable':''}">${value?`${amount} <span>min</span>`:'—'}</span>
@@ -151,7 +160,7 @@ function card(line, existing) {
       </${tag}>
       ${comparison(line)}`
   const pinned = pins.has(id)
-  const terminals = uptownRoutes.has(id) ? line.destinations?.join(' / ') : ''
+  const terminals = line.destinations?.join(' / ')
   const state = `${line.bound}/${line.otherBound}/${terminals}/${pinned}/${values}`
   if (rendered.get(node) === state) return node
   rendered.set(node,state)
@@ -208,12 +217,15 @@ function render(movedId) {
   const focused = document.activeElement
   const focusedCard = focused?.closest('#board article')
   const focusedIndex = focusedCard ? [...$('board').children].indexOf(focusedCard) : -1
-  const focusedKind = ['pin','reverse','reading'].find(kind=>focused?.dataset[kind])
+  const focusedKind = ['pin','reverse','reading','move'].find(kind=>focused?.dataset[kind])
   const expanded = focused?.ariaExpanded === 'true'
   if (!pins.size) pinnedOnly = false
   const visible = lines().filter(({id,dormant}) => pins.has(id) ||
     (!pinnedOnly && ($('showInactive').checked || !dormant || !variants.has(id))))
-  visible.sort((a,b) => Number(pins.has(b.id))-Number(pins.has(a.id)) || rank(a)-rank(b))
+  const custom = $('sort').value === 'custom'
+  const order = [...pins]
+  visible.sort((a,b) => Number(pins.has(b.id))-Number(pins.has(a.id)) ||
+    (custom && pins.has(a.id) ? order.indexOf(a.id)-order.indexOf(b.id) : rank(a)-rank(b)))
   $('count').textContent = pins.size
   $('favorites').hidden = !pins.size
   $('favorites').ariaPressed = pinnedOnly
@@ -228,6 +240,9 @@ function render(movedId) {
   board.classList.toggle('compact',compact)
   visible.forEach((line,i) => {
     const node = card(line,existing.get(line.id))
+    const grip = node.querySelector('.grip')
+    const hideGrip = !custom || pins.size < 2 || !pins.has(line.id)
+    if (grip.hidden !== hideGrip) grip.hidden = hideGrip
     existing.delete(line.id)
     if (board.children[i] !== node) board.insertBefore(node,board.children[i] ?? null)
   })
@@ -256,7 +271,7 @@ function render(movedId) {
   if (focusedCard) {
     // Replacing or moving a focused control drops focus. If its card is gone, use its neighbor.
     const next = focusedCard.isConnected ? focusedCard : board.children[Math.min(focusedIndex,board.children.length-1)]
-    const target = (next === focusedCard && next.querySelector(`[data-${focusedKind}]`)) ||
+    const target = (next === focusedCard && next.querySelector(`[data-${focusedKind}]:not([hidden])`)) ||
       next?.querySelector('.identity') || $('options')
     target.focus({preventScroll:true})
     if (expanded && target.matches('.reading')) target.ariaExpanded = true
@@ -294,7 +309,6 @@ document.addEventListener('keydown', event => {
 async function refresh() {
   if (busy) return
   busy = true
-  $('refresh').disabled = true
   try {
     const res = await fetch(linesUrl,{signal:AbortSignal.timeout(12000)})
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
@@ -309,14 +323,13 @@ async function refresh() {
     offline = true
   } finally {
     busy = false
-    $('refresh').disabled = false
     render()
   }
 }
 
 $('board').onclick = event => {
   const target = event.target.closest('button')
-  if (!target || target.matches('.reading')) return
+  if (!target || target.matches('.reading, .grip')) return
   const {pin,reverse} = target.dataset
   if (reverse) {
     const current = lines().find(route=>route.id===reverse)
@@ -349,14 +362,14 @@ $('options').onclick = () => $('settings').showModal()
 $('about').onclick = () => {
   $('settings').close()
   dialog.setAttribute('aria-labelledby','detailsTitle')
-  $('details').innerHTML = `<h2 id="detailsTitle">About Headway</h2>
-    <p>Headway estimates how often NYC subway trains run, not how long until the next train arrives.</p>
+  $('details').innerHTML = `<h2 id="detailsTitle">About Mind the Gap</h2>
+    <p>Mind the Gap estimates how often NYC subway trains run, not how long until the next train arrives.</p>
     <p>Every 30 seconds, we check MTA predictions for the next hour. We average up to three gaps at each platform. The bar shows the median of those averages for your direction. When spacing varies, we show a typical range, leaving out the shortest and longest 10% of gaps. Tap the frequency for details.</p>
     <p>Longer bars mean more minutes between trains. The vertical mark shows the scheduled interval for this time in New York. It changes throughout the day, including peak and off-peak hours.</p>
     <p>We match each platform’s first prediction to the nearest scheduled start of a gap, then compare up to the same number of gaps. This accounts for planned changes in frequency. <b>+2 min</b> means trains are two minutes farther apart than scheduled.</p>
     <p><b>Irregular</b> means some trains are bunched together, leaving longer gaps than scheduled. <b>Limited data</b> means the estimate uses few predictions.</p>
-    <p>Use the arrows to switch direction. Tap a line to pin or unpin it. Pins and directions stay on this device.</p>
-    <p>Headway processes MTA data on its own server. Estimates may lag behind real time.</p>
+    <p>Use the arrows to switch direction. Tap a line to pin or unpin it. Choose Custom pins to drag pinned lines into order. Pins and directions stay on this device.</p>
+    <p>Mind the Gap processes MTA data on its own server. Estimates may lag behind real time.</p>
     <p>Install from your browser menu or Share → Add to Home Screen.</p>
     <a href="${linesUrl}" target="_blank" rel="noopener">Open REST API ↗</a>`
   dialog.showModal()
@@ -380,7 +393,52 @@ $('sort').onchange = () => {
   $('settings').close()
   render()
 }
-$('refresh').onclick = () => { $('settings').close(); refresh() }
+enablePull(refresh,()=>busy)
+enableReorder($('board'), (id,to) => {
+  const order = [...pins]
+  const from = order.indexOf(id)
+  if (from < 0 || from === to || to < 0 || to >= order.length) return
+  order.splice(from,1)
+  order.splice(to,0,id)
+  pins = new Set(order)
+  save('pins',order)
+  render(id)
+  $('orderStatus').textContent = `${id} moved to position ${to+1} of ${order.length}`
+})
+
+const standalone = matchMedia('(display-mode: standalone)')
+const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+let installPrompt
+function suggestInstall() {
+  $('install').hidden = standalone.matches || navigator.standalone || stored('installDismissed') ||
+    !(installPrompt || apple || /Android/.test(navigator.userAgent))
+}
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault()
+  installPrompt = event
+  suggestInstall()
+})
+window.addEventListener('appinstalled',()=>{ $('install').hidden = true })
+standalone.onchange = suggestInstall
+$('dismissInstall').onclick = () => {
+  save('installDismissed',true)
+  $('install').hidden = true
+}
+$('installApp').onclick = async () => {
+  if (installPrompt) {
+    const prompt = installPrompt
+    installPrompt = null
+    await prompt.prompt()
+    return
+  }
+  $('details').innerHTML = `<h2 id="detailsTitle">Add to Home Screen</h2><p>${apple ?
+    'In Safari, tap Share, then Add to Home Screen. If it’s missing, tap Edit Actions. Tap Add to finish.' :
+    'In Chrome, open the ⋮ menu and choose Add to Home screen or Install app.'}</p>`
+  dialog.setAttribute('aria-labelledby','detailsTitle')
+  dialog.showModal()
+}
+suggestInstall()
 window.addEventListener('online',refresh)
 window.addEventListener('offline',()=>{offline=true;render()})
 document.addEventListener('visibilitychange',()=>{if(!document.hidden) refresh()})
