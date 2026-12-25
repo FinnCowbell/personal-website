@@ -99,6 +99,20 @@ const rendered = new WeakMap()
 
 const percent = min => `${Math.min(min/40,1)*100}%`
 
+function plot(line) {
+  const {gapSeconds:g,scheduledMinutes,liveMinutes} = line
+  const schedule = scheduledMinutes ? `<span class="marker" style="left:${percent(scheduledMinutes)}"></span>` : ''
+  if (!liveMinutes || usesSchedule(line)) return schedule
+  const span = (name,from,to) =>
+    `<span class="${name}" style="left:${percent(from)};right:calc(100% - ${percent(to)})"></span>`
+  const spread = g && g.count >= 4 && !line.lowConfidence
+  const median = spread ? g.median/60 : liveMinutes
+  const range = spread ? [g.p10/60,g.p90/60] : line.typicalRange
+  const whiskers = range && !line.lowConfidence ? span('whiskers',...range) : ''
+  const box = spread ? span('quartiles',g.p25/60,g.p75/60) : ''
+  return `${whiskers}${box}${schedule}<span class="median" style="left:${percent(median)}"></span>`
+}
+
 function card(line, existing) {
   const {id,color,scheduledMinutes,liveMinutes,scheduledGaps,feedTime} = line
   const node = existing ?? document.createElement('article')
@@ -155,8 +169,7 @@ function card(line, existing) {
   const label = [value ? `${prefix} ${value} min` : 'No interval',caption].filter(Boolean).join(', ')
   const values = `
       <span class="scale" aria-hidden="true">
-        ${value?`<span class="duration" style="width:${percent(value)}"></span>`:''}
-        ${!planned && scheduledMinutes?`<span class="marker" style="left:${percent(scheduledMinutes)}"></span>`:''}
+        ${plot(line)}
         <span class="ticks"><span>0</span><span>10</span><span>20</span><span>30</span><span>40</span></span>
       </span>
       <${tag} class="reading"${hint ? ` data-reading="${id}" aria-label="${label}" aria-expanded="false" aria-controls="hint-${id}" aria-describedby="hint-${id}"` : ''}>
@@ -435,7 +448,7 @@ $('about').onclick = () => {
     <p>Mind the Gap estimates how often NYC subway trains run, not how long until the next train arrives.</p>
     <p>Every 30 seconds, we check MTA predictions for the next hour. We average up to three gaps at each platform and show the median for your direction. Tap the frequency for spacing and schedule details. Tap Uptown or Downtown for destinations.</p>
     <p><b>Combined</b> means the interval counts trains to more than one destination. Trains to just one of them may run less often.</p>
-    <p>Bars show minutes between trains. The vertical mark shows the scheduled interval. Both stop at 40 minutes, but the numbers show the full interval.</p>
+    <p>Whiskers show typical gaps. The dashed line marks the schedule. A box shows the middle 50% of predictions, with a solid line at the median. Without a box, the solid line marks the headline estimate. The scale stops at 40 minutes.</p>
     <p>We match each platform’s first prediction to the nearest scheduled start of a gap, then compare up to the same number of gaps. This accounts for planned changes in frequency. <b>+2 min</b> means trains are two minutes farther apart than scheduled.</p>
     <p><b>Uneven</b> means trains are bunched or the gaps vary widely. <b>Limited data</b> means there are too few predictions for a reliable estimate, so we show and sort by the scheduled interval. Without a timetable, we show the live estimate as <b>Est.</b></p>
     <p>Swipe a line left or right or tap its arrows to switch direction. Tap a line to pin or unpin it. Choose Custom pins to drag pinned lines into order. Pins and directions stay on this device.</p>
