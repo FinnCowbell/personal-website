@@ -92,7 +92,9 @@ function identity(line) {
 
 const rendered = new WeakMap()
 
-function card(line, step, existing) {
+const percent = min => `${Math.min(min/40,1)*100}%`
+
+function card(line, existing) {
   const {id,color,scheduledMinutes,liveMinutes,scheduledGaps,feedTime} = line
   const node = existing ?? document.createElement('article')
   if (!existing) {
@@ -152,14 +154,13 @@ function card(line, step, existing) {
   if (scheduledMinutes && scheduledGaps?.length > 1) {
     hint += ` ${current?'Next scheduled gaps':'Scheduled gaps at last update'}: ${scheduledGaps.join(', ')} min.`
   }
-  const percent = min => `${min/(3*step)*100}%`
   const tag = hint ? 'button' : 'span'
   const label = [value ? `${prefix} ${value} min` : 'No interval',caption].filter(Boolean).join(', ')
   const values = `
       <span class="scale" aria-hidden="true">
         ${value?`<span class="duration" style="width:${percent(value)}"></span>`:''}
         ${!planned && scheduledMinutes?`<span class="marker" style="left:${percent(scheduledMinutes)}"></span>`:''}
-        <span class="ticks"><span>0</span><span>${step}</span><span>${step*2}</span><span>${step*3}</span></span>
+        <span class="ticks"><span>0</span><span>10</span><span>20</span><span>30</span><span>40</span></span>
       </span>
       <${tag} class="reading"${hint ? ` data-reading="${id}" aria-label="${label}" aria-expanded="false" aria-controls="hint-${id}" aria-describedby="hint-${id}"` : ''}>
         ${value?`<span class="prefix">${prefix}</span> `:''}<span class="metric${planned || (!value && !inactive(line) && data)?' unavailable':''}">${value?`${value} <span>min</span>`:'—'}</span>
@@ -258,11 +259,8 @@ function render(movedId) {
     for (const node of existing.values()) before.set(node,node.getBoundingClientRect())
   }
   board.classList.toggle('compact',compact)
-  // One scale for every visible card, so bar lengths compare across lines.
-  const longest = Math.max(0,...visible.flatMap(line=>[minutes(line) ?? 0,line.scheduledMinutes ?? 0]))
-  const step = (1 + Math.floor(longest/30))*10
   visible.forEach((line,i) => {
-    const node = card(line,step,existing.get(line.id))
+    const node = card(line,existing.get(line.id))
     const grip = node.querySelector('.grip')
     const hideGrip = !custom || pins.size < 2 || !pins.has(line.id)
     if (grip.hidden !== hideGrip) grip.hidden = hideGrip
@@ -441,7 +439,7 @@ $('about').onclick = () => {
     <p>Mind the Gap estimates how often NYC subway trains run, not how long until the next train arrives.</p>
     <p>Every 30 seconds, we check MTA predictions for the next hour. We average up to three gaps at each platform and show the median for your direction. Tap the frequency or bar for the typical range and timetable.</p>
     <p><b>Combined</b> means the interval counts trains to more than one destination. Trains to just one of them may run less often.</p>
-    <p>Longer bars mean more minutes between trains. The vertical mark shows the scheduled interval for this time in New York. It changes throughout the day, including peak and off-peak hours.</p>
+    <p>Bars show minutes between trains. The vertical mark shows the scheduled interval. Both stop at 40 minutes, but the numbers show the full interval.</p>
     <p>We match each platform’s first prediction to the nearest scheduled start of a gap, then compare up to the same number of gaps. This accounts for planned changes in frequency. <b>+2 min</b> means trains are two minutes farther apart than scheduled.</p>
     <p><b>Uneven</b> means trains are bunched or the gaps vary widely. <b>Limited data</b> means there are too few predictions for a reliable estimate, so we show and sort by the scheduled interval. Without a timetable, we show the live estimate as <b>Est.</b></p>
     <p>Swipe a line left or right or tap its arrows to switch direction. Tap a line to pin or unpin it. Choose Custom pins to drag pinned lines into order. Pins and directions stay on this device.</p>
