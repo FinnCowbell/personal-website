@@ -57,24 +57,29 @@ const choices = stored('directions') ?? {}
 let compact = stored('compact') ?? false
 let pinnedOnly = false
 let data = stored('directionalBoard')
-let offline = !!data
+let connection = navigator.onLine ? 'updating' : 'offline'
 let busy = false
+const isFresh = () => Math.abs(Date.now()-Date.parse(data?.updatedAt)) <= 90000
 $('showInactive').checked = stored('showInactive') === true
 $('sort').value = stored('sort') ?? 'line'
 if ($('sort').selectedIndex < 0) $('sort').value = 'line'
 const time = iso => new Date(iso).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})
-const minutes = line => line.liveMinutes ?? line.scheduledMinutes
-const difference = line => line.liveMinutes && line.scheduledMinutes ? line.liveMinutes-line.scheduledMinutes : null
+// A sparse live estimate can be far off, so the timetable leads when there is one.
+const usesSchedule = line => !!line.scheduledMinutes && (!line.liveMinutes || !!line.lowConfidence)
+const minutes = line => usesSchedule(line) ? line.scheduledMinutes : line.liveMinutes
+const difference = line => line.liveMinutes && line.scheduledMinutes && !line.lowConfidence ?
+  line.liveMinutes-line.scheduledMinutes : null
 const inactive = reading => !!reading?.inactive && !reading.liveMinutes
 const trainName = line => `${line.label}${line.id.endsWith('X') ? ' express' : ''} train`
 
 function comparison(line) {
   if (!line.liveMinutes) return ''
-  if (line.irregular) return '<span class="chip irregular">Irregular</span>'
   if (line.lowConfidence) return '<span class="chip limited">Limited data</span>'
+  const [low,high] = line.typicalRange ?? []
+  const wide = high-low >= 3 && high-low > line.liveMinutes/2
+  if (line.irregular || wide) return '<span class="chip irregular">Uneven</span>'
   const diff = difference(line)
-  if (diff === null) return ''
-  if (!diff) return '<span class="chip good">As expected</span>'
+  if (!diff) return ''
   const size = Math.abs(diff)
   const label = `${size} minute${size===1?'':'s'} ${diff>0?'longer':'shorter'} than scheduled`
   return `<span class="chip ${diff>0?'slow':'good'}" role="img" aria-label="${label}">${diff>0?'+':'−'}${size} min</span>`
@@ -87,7 +92,7 @@ function identity(line) {
 
 const rendered = new WeakMap()
 
-function card(line, existing) {
+function card(line, step, existing) {
   const {id,color,scheduledMinutes,liveMinutes,scheduledGaps,feedTime} = line
   const node = existing ?? document.createElement('article')
   if (!existing) {
@@ -95,12 +100,10 @@ function card(line, existing) {
     node.setAttribute('aria-label',`${trainName(line)}, ${line.name}`)
     node.style.setProperty('--line',`#${color}`)
     node.innerHTML = `<div class="open">
-        <div class="heading">
-          <button class="identity" data-pin="${id}">${identity(line)}</button>
-          <button class="reverse" data-reverse="${id}">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h17l-5-5m6 13H4l5 5"/></svg>
-          </button>
-        </div>
+        <button class="identity" data-pin="${id}">${identity(line)}</button>
+        <button class="reverse" data-reverse="${id}">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h17l-5-5m6 13H4l5 5"/></svg>
+        </button>
         <span class="values"></span>
       </div>
       <button class="grip" data-move="${id}" aria-label="Reorder ${trainName(line)}. Drag or use arrow keys." hidden>
@@ -108,54 +111,59 @@ function card(line, existing) {
       </button>`
   }
   const value = minutes(line)
+  const planned = usesSchedule(line)
+  const combined = !!value && line.destinations?.length > 1
   const [low,high] = line.typicalRange ?? []
-  const reliable = liveMinutes && !line.irregular && !line.lowConfidence && low <= value && value <= high
-  const range = reliable && high-low >= 3
-  const amount = range ? `${low}–${high}` : value
+  const current = connection === 'ready' && isFresh()
   let prefix = 'About every'
-  if (!liveMinutes) prefix = 'Scheduled every'
-  else if (line.irregular) prefix = 'Roughly every'
+  if (planned) prefix = 'Scheduled every'
   else if (line.lowConfidence) prefix = 'Est. every'
-  else if (range || (reliable && low === high)) prefix = 'Every'
-  let caption, hint = '', missing = false
-  if (!data) caption = offline ? 'Unavailable' : 'Checking service…'
+  else if (!line.irregular && low === value && high === value) prefix = 'Every'
+  let caption = combined ? 'Combined service' : ''
+  let hint = ''
+  if (!data) caption = connection === 'updating' ? 'Checking service…' : 'Unavailable'
   else if (inactive(line)) {
-    caption = 'No service next hour'
-    hint = 'No trains are scheduled or predicted in this direction in the next hour.'
+    caption = current ? 'No service next hour' : 'No service at last update'
+    hint = current ? 'No trains are scheduled or predicted in this direction in the next hour.' :
+      'At the last update, no trains were scheduled or predicted for the following hour. Current service is unknown.'
+  } else if (liveMinutes && planned) {
+    hint = `Too few predictions for a reliable estimate. Showing the timetable: ${scheduledMinutes} min between trains, not time to arrival.`
+    hint += ` ${current?'Live':'Saved'} estimate: ${liveMinutes} min`
+    if (low && low !== high) hint += `, with gaps of ${low}–${high} min`
+    hint += `, from ${line.samples} platform${line.samples===1?'':'s'}.`
   } else if (liveMinutes) {
-    caption = scheduledMinutes ? `${compact?'Sched.':'Scheduled'} ${scheduledMinutes} min` : 'No schedule match'
-    missing = !scheduledMinutes
-    hint = `${offline?'Saved':'Predicted'} spacing: ${liveMinutes} min between trains, not time to arrival.`
+    hint = `${current?'Predicted':'Saved'} spacing: ${liveMinutes} min between trains, not time to arrival.`
     if (low && low !== high) hint += ` Typical gaps: ${low}–${high} min.`
-    if (line.irregular) hint += ' Trains are bunched, leaving longer gaps.'
+    if (line.irregular) hint += ' Short gaps are followed by longer waits.'
     if (line.lowConfidence) hint += ' Few predictions are available.'
     hint += scheduledMinutes ? ` Scheduled: ${scheduledMinutes} min.` : ' No matching timetable.'
     hint += ` Based on ${line.samples} platform${line.samples===1?'':'s'}.`
   } else {
-    missing = true
     if (scheduledMinutes) {
-      caption = 'No live estimate'
       hint = 'Not enough data. Showing the expected interval between trains from the MTA timetable, not a live arrival time.'
     } else {
       caption = feedTime ? 'Not enough data' : 'Data unavailable'
       hint = feedTime ? 'Too few trains to estimate an interval.' : 'Live data is unavailable right now.'
     }
   }
-  const varies = !!scheduledMinutes && scheduledGaps?.length > 1
-  if (varies) hint += `${hint?' ':''}Next scheduled gaps: ${scheduledGaps.join(', ')} min.`
-  const step = (1 + Math.floor(Math.max(liveMinutes ?? 0,scheduledMinutes ?? 0)/30))*10
+  if (combined) {
+    hint = `Combines trains to all these destinations. Trains to just one may run less often. ${hint}`
+  }
+  if (scheduledMinutes && scheduledGaps?.length > 1) {
+    hint += ` ${current?'Next scheduled gaps':'Scheduled gaps at last update'}: ${scheduledGaps.join(', ')} min.`
+  }
   const percent = min => `${min/(3*step)*100}%`
   const tag = hint ? 'button' : 'span'
-  const captionClass = [missing && liveMinutes && 'unavailable', varies && 'varies'].filter(Boolean).join(' ')
+  const label = [value ? `${prefix} ${value} min` : 'No interval',caption].filter(Boolean).join(', ')
   const values = `
       <span class="scale" aria-hidden="true">
         ${value?`<span class="duration" style="width:${percent(value)}"></span>`:''}
-        ${liveMinutes && scheduledMinutes?`<span class="marker" style="left:${percent(scheduledMinutes)}"></span>`:''}
+        ${!planned && scheduledMinutes?`<span class="marker" style="left:${percent(scheduledMinutes)}"></span>`:''}
         <span class="ticks"><span>0</span><span>${step}</span><span>${step*2}</span><span>${step*3}</span></span>
       </span>
-      <${tag} class="reading"${hint ? ` data-reading="${id}" aria-label="${value?`${prefix} ${amount} min`:'No interval'}, ${caption}" aria-expanded="false" aria-controls="hint-${id}" aria-describedby="hint-${id}"` : ''}>
-        ${value?`<span class="prefix">${prefix}</span> `:''}<span class="metric${missing && !liveMinutes?' unavailable':''}">${value?`${amount} <span>min</span>`:'—'}</span>
-        <small${captionClass?` class="${captionClass}"`:''}>${caption}</small>
+      <${tag} class="reading"${hint ? ` data-reading="${id}" aria-label="${label}" aria-expanded="false" aria-controls="hint-${id}" aria-describedby="hint-${id}"` : ''}>
+        ${value?`<span class="prefix">${prefix}</span> `:''}<span class="metric${planned || (!value && !inactive(line) && data)?' unavailable':''}">${value?`${value} <span>min</span>`:'—'}</span>
+        ${caption?`<small>${caption}</small>`:''}
         ${hint?`<span class="tooltip" id="hint-${id}">${hint}</span>`:''}
       </${tag}>
       ${comparison(line)}`
@@ -165,6 +173,7 @@ function card(line, existing) {
   if (rendered.get(node) === state) return node
   rendered.set(node,state)
   const button = node.querySelector('.identity')
+  node.classList.toggle('multiple',line.destinations?.length > 1 && !uptownRoutes.has(id))
   node.querySelector('.bound').textContent = line.bound
   const reverse = node.querySelector('.reverse')
   reverse.title = `Switch direction: ${line.otherBound}`
@@ -196,12 +205,15 @@ function directionLabel(id, reading, side) {
   return side === 'N' ? 'Northbound' : 'Southbound'
 }
 
+// Session-only: once a line has data, its default direction stays put across refreshes.
+const defaultSides = {}
 function lines() {
   return routes.map(route => {
     const line = data?.lines.find(line=>line.id===route.id)
     const directions = line?.directions
-    const defaultSide = directions && !minutes(directions.N) &&
-      (minutes(directions.S) || (inactive(directions.N) && !inactive(directions.S))) ? 'S' : 'N'
+    const defaultSide = defaultSides[route.id] ?? (directions && !minutes(directions.N) &&
+      (minutes(directions.S) || (inactive(directions.N) && !inactive(directions.S))) ? 'S' : 'N')
+    if (directions && (minutes(directions.N) || minutes(directions.S))) defaultSides[route.id] = defaultSide
     const side = choices[route.id] ?? defaultSide
     const opposite = side === 'N' ? 'S' : 'N'
     return {
@@ -213,6 +225,8 @@ function lines() {
   })
 }
 
+// Ranks change only with new data or a new sort, so switching direction never moves a card.
+let ranking = {}
 function render(movedId) {
   const focused = document.activeElement
   const focusedCard = focused?.closest('#board article')
@@ -220,12 +234,18 @@ function render(movedId) {
   const focusedKind = ['pin','reverse','reading','move'].find(kind=>focused?.dataset[kind])
   const expanded = focused?.ariaExpanded === 'true'
   if (!pins.size) pinnedOnly = false
-  const visible = lines().filter(({id,dormant}) => pins.has(id) ||
+  const all = lines()
+  const sort = $('sort').value
+  if (ranking.data !== data || ranking.sort !== sort) {
+    ranking = {data,sort,ranks:new Map(all.map(line=>[line.id,rank(line)]))}
+  }
+  const {ranks} = ranking
+  const visible = all.filter(({id,dormant}) => pins.has(id) ||
     (!pinnedOnly && ($('showInactive').checked || !dormant || !variants.has(id))))
-  const custom = $('sort').value === 'custom'
+  const custom = sort === 'custom'
   const order = [...pins]
   visible.sort((a,b) => Number(pins.has(b.id))-Number(pins.has(a.id)) ||
-    (custom && pins.has(a.id) ? order.indexOf(a.id)-order.indexOf(b.id) : rank(a)-rank(b)))
+    (custom && pins.has(a.id) ? order.indexOf(a.id)-order.indexOf(b.id) : ranks.get(a.id)-ranks.get(b.id)))
   $('count').textContent = pins.size
   $('favorites').hidden = !pins.size
   $('favorites').ariaPressed = pinnedOnly
@@ -238,8 +258,11 @@ function render(movedId) {
     for (const node of existing.values()) before.set(node,node.getBoundingClientRect())
   }
   board.classList.toggle('compact',compact)
+  // One scale for every visible card, so bar lengths compare across lines.
+  const longest = Math.max(0,...visible.flatMap(line=>[minutes(line) ?? 0,line.scheduledMinutes ?? 0]))
+  const step = (1 + Math.floor(longest/30))*10
   visible.forEach((line,i) => {
-    const node = card(line,existing.get(line.id))
+    const node = card(line,step,existing.get(line.id))
     const grip = node.querySelector('.grip')
     const hideGrip = !custom || pins.size < 2 || !pins.has(line.id)
     if (grip.hidden !== hideGrip) grip.hidden = hideGrip
@@ -276,21 +299,56 @@ function render(movedId) {
     target.focus({preventScroll:true})
     if (expanded && target.matches('.reading')) target.ariaExpanded = true
   }
-  if (!data && !offline) return
-  const live = !offline && data.lines.some(({directions})=>directions.N.liveMinutes || directions.S.liveMinutes)
+  const live = connection === 'ready' && isFresh() && data.lines.some(({directions})=>directions.N.liveMinutes || directions.S.liveMinutes)
+  const failed = connection === 'offline' || connection === 'failed'
+  const saved = !!data && (failed || !isFresh())
   $('status').classList.toggle('live',live)
-  $('state').textContent = offline?'Offline':live?'Live':'No live data'
+  $('state').textContent = {
+    updating:data?'Updating…':'Connecting…',
+    offline:'Offline',
+    failed:data?'Saved':'Unavailable',
+    ready:live?'Live':'No live data'
+  }[connection]
   $('status').disabled = !data
   $('updated').textContent = data ? `Updated ${time(data.updatedAt)}` : ''
-  const message = offline ? (data ? `Saved snapshot from ${new Date(data.updatedAt).toLocaleString()}. Times are not current.` : 'Unable to load service. Check your connection and refresh.') :
-    live ? '' : 'All live intervals are unavailable. Showing scheduled intervals where possible.'
+  const message = saved ? `Saved snapshot · ${new Date(data.updatedAt).toLocaleString()}` :
+    failed ? 'Unable to load service. Check your connection and refresh.' :
+    live || connection === 'updating' ? '' : 'All live intervals are unavailable. Showing scheduled intervals where possible.'
+  $('notice').classList.toggle('stale',saved)
   $('notice').hidden = !message
   if ($('notice').textContent !== message) $('notice').textContent = message
+  placeTooltips()
 }
+
+// Opens below the reading, or above when there is no room, clear of the sticky notice.
+function placeTooltips() {
+  const gap = 8
+  for (const trigger of document.querySelectorAll('button.reading:is(:hover,[aria-expanded=true])')) {
+    const tooltip = trigger.querySelector('.tooltip')
+    const box = trigger.getBoundingClientRect()
+    const {height} = tooltip.getBoundingClientRect()
+    let y = box.bottom
+    // Once its reading scrolls away, the tooltip goes with it.
+    if (height && box.bottom > 0 && box.top < innerHeight) {
+      const inset = (node,side) => parseFloat(getComputedStyle(node)[side])
+      const top = gap + Math.max(inset(document.querySelector('header'),'paddingTop'),$('notice').getBoundingClientRect().bottom)
+      const bottom = innerHeight - gap - inset(document.body,'paddingBottom')
+      if (y+height > bottom && box.top-height >= top) y = box.top-height
+      y = Math.max(top,Math.min(y,bottom-height))
+    }
+    tooltip.style.top = `${y-box.top}px`
+  }
+}
+document.addEventListener('pointerover', event => {
+  if (event.target.closest('button.reading')) placeTooltips()
+})
+window.addEventListener('scroll',placeTooltips,{passive:true})
+window.addEventListener('resize',placeTooltips)
 
 document.addEventListener('click', event => {
   const trigger = event.target.closest('button[aria-expanded]')
   if (trigger) trigger.ariaExpanded = trigger.ariaExpanded !== 'true'
+  placeTooltips()
 })
 document.addEventListener('focusout', event => {
   if (event.target.matches('button[aria-expanded]')) event.target.ariaExpanded = false
@@ -307,6 +365,11 @@ document.addEventListener('keydown', event => {
 })
 
 async function refresh() {
+  // Runs before the busy check: a request frozen in the background must not keep old data marked Live.
+  if (connection === 'offline' || (data && !isFresh())) {
+    connection = navigator.onLine ? 'updating' : 'offline'
+    render()
+  }
   if (busy) return
   busy = true
   try {
@@ -316,21 +379,33 @@ async function refresh() {
     if (!next.lines?.length || !next.lines.every(line=>line.directions?.N && line.directions.S) ||
         !Date.parse(next.updatedAt)) throw new Error('Invalid board')
     data = next
-    offline = false
+    connection = isFresh() ? 'ready' : 'failed'
     save('directionalBoard',data)
   } catch (error) {
     console.error('Service refresh failed',error)
-    offline = true
+    connection = navigator.onLine ? 'failed' : 'offline'
   } finally {
     busy = false
     render()
   }
 }
 
+let dismissingPin
+document.addEventListener('pointerdown', event => {
+  dismissingPin = document.querySelector('.reading[aria-expanded=true]') && event.target.closest('[data-pin]')
+},true)
 $('board').onclick = event => {
+  const scale = event.target.closest('.scale')
+  if (scale) {
+    const reading = scale.closest('article').querySelector('button.reading')
+    reading?.focus({preventScroll:true})
+    reading?.click()
+    return
+  }
   const target = event.target.closest('button')
   if (!target || target.matches('.reading, .grip')) return
   const {pin,reverse} = target.dataset
+  if (pin && event.detail && target === dismissingPin) return
   if (reverse) {
     const current = lines().find(route=>route.id===reverse)
     choices[reverse] = current.side === 'N' ? 'S' : 'N'
@@ -364,11 +439,12 @@ $('about').onclick = () => {
   dialog.setAttribute('aria-labelledby','detailsTitle')
   $('details').innerHTML = `<h2 id="detailsTitle">About Mind the Gap</h2>
     <p>Mind the Gap estimates how often NYC subway trains run, not how long until the next train arrives.</p>
-    <p>Every 30 seconds, we check MTA predictions for the next hour. We average up to three gaps at each platform. The bar shows the median of those averages for your direction. When spacing varies, we show a typical range, leaving out the shortest and longest 10% of gaps. Tap the frequency for details.</p>
+    <p>Every 30 seconds, we check MTA predictions for the next hour. We average up to three gaps at each platform and show the median for your direction. Tap the frequency or bar for the typical range and timetable.</p>
+    <p><b>Combined</b> means the interval counts trains to more than one destination. Trains to just one of them may run less often.</p>
     <p>Longer bars mean more minutes between trains. The vertical mark shows the scheduled interval for this time in New York. It changes throughout the day, including peak and off-peak hours.</p>
     <p>We match each platform’s first prediction to the nearest scheduled start of a gap, then compare up to the same number of gaps. This accounts for planned changes in frequency. <b>+2 min</b> means trains are two minutes farther apart than scheduled.</p>
-    <p><b>Irregular</b> means some trains are bunched together, leaving longer gaps than scheduled. <b>Limited data</b> means the estimate uses few predictions.</p>
-    <p>Use the arrows to switch direction. Tap a line to pin or unpin it. Choose Custom pins to drag pinned lines into order. Pins and directions stay on this device.</p>
+    <p><b>Uneven</b> means trains are bunched or the gaps vary widely. <b>Limited data</b> means there are too few predictions for a reliable estimate, so we show and sort by the scheduled interval. Without a timetable, we show the live estimate as <b>Est.</b></p>
+    <p>Swipe a line left or right or tap its arrows to switch direction. Tap a line to pin or unpin it. Choose Custom pins to drag pinned lines into order. Pins and directions stay on this device.</p>
     <p>Mind the Gap processes MTA data on its own server. Estimates may lag behind real time.</p>
     <p>Install from your browser menu or Share → Add to Home Screen.</p>
     <a href="${linesUrl}" target="_blank" rel="noopener">Open REST API ↗</a>`
@@ -440,9 +516,13 @@ $('installApp').onclick = async () => {
 }
 suggestInstall()
 window.addEventListener('online',refresh)
-window.addEventListener('offline',()=>{offline=true;render()})
+window.addEventListener('offline',()=>{connection='offline';render()})
 document.addEventListener('visibilitychange',()=>{if(!document.hidden) refresh()})
 render()
 refresh()
 setInterval(()=>{if(!document.hidden) refresh()},30000)
+// Catches data expiring between refreshes, or during sleep without a visibility change.
+setInterval(()=>{
+  if (!document.hidden && data && !isFresh() && !$('notice').classList.contains('stale')) refresh()
+},1000)
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(console.error)

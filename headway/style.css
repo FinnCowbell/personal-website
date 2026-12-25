@@ -57,7 +57,9 @@ main { padding-top:8px }
 .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
 .grip[hidden] { display:none }
 .grip { position:absolute; left:0; top:50%; margin-top:-22px; width:38px; height:44px; touch-action:none; cursor:grab; color:var(--muted); user-select:none; -webkit-touch-callout:none }
-.open:has(+ .grip:not([hidden])) { padding-left:38px }
+.compact .open:has(+ .grip:not([hidden])) { padding-left:38px }
+#board:not(.compact) .open:has(+ .grip:not([hidden])) .identity { padding-left:24px }
+#board:not(.compact) .grip { top:24px; margin:0 }
 article.dragging { z-index:5; opacity:.85; box-shadow:0 6px 18px #0003 }
 article.drop { outline:3px dashed var(--ink); outline-offset:1px }
 .switch { margin:24px 0 18px; border:3px solid var(--edge); height:56px; border-radius:16px; padding:3px; background:light-dark(#e9eaeb,#151518); gap:2px }
@@ -65,6 +67,7 @@ article.drop { outline:3px dashed var(--ink); outline-offset:1px }
 .switch button[aria-pressed=true] { background:var(--ink); color:var(--surface) }
 .switch svg { width:20px; height:20px }
 #notice { padding:18px; background:light-dark(#fff3c9,#30240b); border-radius:16px; margin-bottom:18px }
+#notice.stale { position:sticky; top:env(safe-area-inset-top); z-index:4; padding:8px; margin-bottom:8px; font-size:13px; text-align:center }
 #board { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:20px; overflow-anchor:none }
 article,dialog { border:3px solid var(--edge); background:var(--surface); border-radius:24px; box-shadow:0 3px 0 light-dark(#dedfe0,#17171b) }
 article { position:relative; transition:border-color .15s }
@@ -72,7 +75,6 @@ article { position:relative; transition:border-color .15s }
   width:100%; height:100%; border-radius:21px; padding:21px 22px;
   display:grid; grid-template-columns:1fr auto; text-align:left;
 }
-.heading { display:contents }
 .identity { gap:13px; justify-content:flex-start; grid-column:1/-1; padding-right:48px; text-align:left }
 .identity::after { content:""; position:absolute; inset:0; border-radius:21px }
 .open:has(.identity[aria-pressed=true]) { background:light-dark(#fff6d9,#221b09) }
@@ -98,7 +100,8 @@ article { position:relative; transition:border-color .15s }
 .bound { text-wrap:pretty }
 small { display:block; color:var(--muted); font-size:14px; font-weight:750; letter-spacing:0; margin-top:3px }
 .reverse { position:absolute; top:23px; right:16px; width:44px; height:44px; border-radius:14px; background:light-dark(#2021260c,#ffffff10) }
-.scale { grid-column:1/-1; position:relative; height:14px; background:light-dark(#e8e9eb,#27272d); border-radius:10px; margin:21px 6px 34px }
+.scale { grid-column:1/-1; position:relative; height:14px; background:light-dark(#e8e9eb,#27272d); border-radius:10px; margin:21px 6px 34px; pointer-events:auto; cursor:pointer }
+.scale::after { content:""; position:absolute; inset:-8px -6px -22px }
 .duration { display:block; height:100%; border-radius:inherit; background:var(--line); box-shadow:inset 0 0 0 1.5px light-dark(color-mix(in srgb,var(--line) 60%,black),color-mix(in srgb,var(--line) 70%,white)) }
 .marker { position:absolute; top:-4px; height:22px; width:3px; margin-left:-1.5px; background:var(--ink); border-radius:3px }
 .ticks { position:absolute; top:18px; width:100%; font-size:12px; color:var(--muted) }
@@ -117,7 +120,6 @@ button.reading:active { transform:none }
 .chip { font-size:13px; align-self:center; justify-self:end }
 .irregular { color:light-dark(#9b3416,#ffb397); background:light-dark(#ffe7db,#36180e) }
 .limited { color:var(--muted) }
-.varies { text-decoration:underline dotted; text-underline-offset:3px }
 .slow { background:light-dark(#ffeadb,#35190b); color:light-dark(#ac430d,#ffac77) }
 footer { text-align:center; color:var(--muted); font-size:14px; padding:34px 0 }
 dialog { width:min(430px,94%); padding:26px; color:inherit }
@@ -161,6 +163,7 @@ a { color:light-dark(#1559a7,#82baff) }
   .compact .reverse { right:6px }
 }
 @media(max-width:690px) {
+  #board:not(.compact) .grip { top:16px }
   #board { grid-template-columns:100%; gap:16px }
   .open { padding:16px 19px }
   .reverse { top:17px }
@@ -169,20 +172,24 @@ a { color:light-dark(#1559a7,#82baff) }
   .bullet { width:46px; height:46px; font-size:26px }
 }
 @media(max-width:600px) {
+  #board:not(.compact) .grip { top:11px }
   .open,.compact .open { grid-template-columns:minmax(0,1fr) auto auto; gap:4px 6px; padding:10px 14px 14px }
   .identity,.compact .identity { grid-area:1/1/2/3; padding:0; gap:10px; min-height:44px }
-  .reverse,.compact .reverse { position:relative; inset:auto; margin:0; grid-area:1/3; place-self:center end }
+  .reverse,.compact .reverse { position:relative; inset:auto; margin:0; grid-area:1/3; place-self:start end }
   .scale { grid-row:3; margin:9px 6px 21px }
   .reading,.compact .reading { grid-area:2/1/3/3; align-self:center; min-height:44px; text-align:left; justify-self:start }
   .chip { grid-area:2/3; font-size:12px; padding:5px 8px }
   .metric { font-size:29px }
   .metric span { font-size:18px }
-  .compact .open { grid-template-columns:minmax(0,1fr) auto; gap:0 4px; padding:6px 10px 8px }
-  .compact .heading { display:flex; align-items:center; min-width:0; gap:4px }
+  .compact .open { grid-template-columns:minmax(0,1fr) auto 44px; gap:0 4px; padding:6px 10px 8px }
+  .compact .identity { grid-column:1 }
   .compact .name { min-width:0 }
-  .compact .bound { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
+  .compact .multiple .identity { grid-column:1/3 }
+  .compact .multiple .chip { grid-area:2/2/3/4 }
+  .compact .multiple:has(.chip) .reading { grid-column:1 }
+  .compact .multiple .reading small { width:100%; text-align:left }
   .compact .name small { display:none }
-  .compact .reverse { flex:none; background:none }
+  .compact .reverse { background:none }
   .compact .chip { grid-area:1/2 }
   .compact .reading { grid-column:1/-1; width:100% }
   .compact button.reading { display:flex; align-items:baseline; justify-content:flex-start; flex-wrap:wrap; gap:0 5px; min-height:36px }
@@ -202,7 +209,6 @@ a { color:light-dark(#1559a7,#82baff) }
   .compact .open:has(+ .grip:not([hidden])) { padding-left:32px }
   .compact .grip { width:32px }
   .compact .chip { padding:4px 5px; font-size:11px }
-  .compact .heading { gap:0 }
   .compact .identity { gap:5px }
   .bar { gap:2px }
   .bar h1 { font-size:18px; line-height:1; text-wrap:balance }

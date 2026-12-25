@@ -18,7 +18,7 @@ let hideTimer
 let refreshedAt = 0
 
 const atTop = () => window.scrollY <= 0
-const blocked = () => isBusy() || document.querySelector('dialog[open]') ||
+const blocked = () => document.querySelector('dialog[open]') ||
   (window.visualViewport?.scale ?? 1) > 1.01
 
 function show(text, progress) {
@@ -39,6 +39,7 @@ function hide() {
 
 function cancel() {
   if (gesture?.pulling) hide()
+  gesture?.listeners.abort()
   gesture = null
 }
 
@@ -52,20 +53,43 @@ async function refresh() {
 
 function onStart(event) {
   cancel()
-  if (event.touches.length !== 1 || !atTop() || blocked()) return
+  if (event.touches.length !== 1 || blocked()) return
   if (event.target.closest?.('select, input, textarea, [contenteditable], [data-move]')) return
   const {clientX:x, clientY:y} = event.touches[0]
-  gesture = {x, y, distance:0, pulling:false}
+  const card = x > 24 && x < innerWidth-24 && event.target.closest?.('#board article')
+  if (!atTop() && !card) return
+  const listeners = new AbortController()
+  gesture = {x, y, card, distance:0, pulling:false, swiping:false, top:atTop(), busy:isBusy(), listeners}
+  // A refresh can replace the touched node, and its events then no longer reach document.
+  const options = {passive:false,signal:listeners.signal}
+  event.target.addEventListener('touchmove', onMove, options)
+  event.target.addEventListener('touchend', onEnd, options)
+  event.target.addEventListener('touchcancel', cancel, options)
 }
 
 function onMove(event) {
   if (!gesture) return
-  if (event.touches.length !== 1 || !atTop() || blocked()) return cancel()
+  if (event.touches.length !== 1 || blocked()) return cancel()
+  gesture.busy ||= isBusy()
   const dx = event.touches[0].clientX - gesture.x
   const dy = event.touches[0].clientY - gesture.y
+  if (!gesture.swiping && !gesture.pulling && Math.max(Math.abs(dx),Math.abs(dy)) <= 8) return
+  if (!gesture.pulling && (gesture.swiping || Math.abs(dx) > Math.max(8,Math.abs(dy)*1.5))) {
+    if (!gesture.card || !event.cancelable) return cancel()
+    event.preventDefault()
+    gesture.swiping = true
+    gesture.distance = Math.abs(dx) > Math.abs(dy)*1.5 ? Math.abs(dx) : 0
+    return
+  }
+  if (!atTop() || !gesture.top) return cancel()
   if (!gesture.pulling) {
     if (dy < -8 || Math.abs(dx) > Math.max(8, dy)) return cancel()
     if (dy <= Math.abs(dx)) return
+  }
+  // Busy rules out a pull for the whole gesture, but a short move can still become a swipe.
+  if (gesture.busy) {
+    if (gesture.pulling || dy >= START) cancel()
+    return
   }
   // Claim the first downward move; browsers ignore preventDefault once scrolling starts.
   if (event.cancelable) event.preventDefault()
@@ -77,9 +101,14 @@ function onMove(event) {
 }
 
 function onEnd(event) {
+  if (gesture?.swiping) {
+    if (event.cancelable) event.preventDefault()
+    if (gesture.distance >= 56) gesture.card.querySelector('.reverse').click()
+    return cancel()
+  }
   if (!gesture?.pulling) return cancel()
   if (event.cancelable) event.preventDefault()
-  const ready = gesture.distance >= THRESHOLD && atTop() && !blocked()
+  const ready = gesture.distance >= THRESHOLD && atTop() && !blocked() && !isBusy()
   cancel()
   if (ready) refresh()
 }
@@ -89,9 +118,6 @@ export function enablePull(refresh, busy) {
   isBusy = busy
   document.body.append(pill)
   document.addEventListener('touchstart', onStart, {passive:true})
-  document.addEventListener('touchmove', onMove, {passive:false})
-  document.addEventListener('touchend', onEnd, {passive:false})
-  document.addEventListener('touchcancel', cancel)
   window.addEventListener('offline', cancel)
   document.addEventListener('visibilitychange', () => { if (document.hidden) cancel() })
 }
