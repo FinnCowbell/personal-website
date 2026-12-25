@@ -54,7 +54,7 @@ async function refresh() {
 function onStart(event) {
   cancel()
   if (event.touches.length !== 1 || blocked()) return
-  if (event.target.closest?.('select, input, textarea, [contenteditable], [data-move]')) return
+  if (event.target.closest?.('select, input, textarea, [contenteditable], [data-pin]')) return
   const {clientX:x, clientY:y} = event.touches[0]
   const card = x > 24 && x < innerWidth-24 && event.target.closest?.('#board article')
   if (!atTop() && !card) return

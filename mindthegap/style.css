@@ -55,11 +55,6 @@ main { padding-top:8px }
 #installApp { flex:1; font-size:14px; min-height:44px; text-align:left; justify-content:flex-start; padding-left:5px }
 #dismissInstall { width:44px; height:44px }
 .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
-.grip[hidden] { display:none }
-.grip { position:absolute; left:0; top:50%; margin-top:-22px; width:38px; height:44px; touch-action:none; cursor:grab; color:var(--muted); user-select:none; -webkit-touch-callout:none }
-.compact .open:has(+ .grip:not([hidden])) { padding-left:38px }
-#board:not(.compact) .open:has(+ .grip:not([hidden])) .identity { padding-left:24px }
-#board:not(.compact) .grip { top:24px; margin:0 }
 article.dragging { z-index:5; opacity:.85; box-shadow:0 6px 18px #0003 }
 article.drop { outline:3px dashed var(--ink); outline-offset:1px }
 .switch { margin:24px 0 18px; border:3px solid var(--edge); height:56px; border-radius:16px; padding:3px; background:light-dark(#e9eaeb,#151518); gap:2px }
@@ -76,13 +71,9 @@ article { position:relative; transition:border-color .15s }
   display:grid; grid-template-columns:1fr auto; text-align:left;
 }
 .identity { gap:13px; justify-content:flex-start; grid-column:1/-1; padding-right:48px; text-align:left; min-width:0 }
-[data-pin] { flex:none }
-[data-pin]::after { content:""; position:absolute; inset:0; border-radius:21px }
+[data-pin] { flex:none; cursor:grab; touch-action:none; user-select:none; -webkit-touch-callout:none }
 .open:has([data-pin][aria-pressed=true]) { background:light-dark(#fff6d9,#221b09) }
-[data-pin]:focus-visible { outline:none }
-[data-pin]:focus-visible::after { outline:3px solid light-dark(#1f62b5,#82baff); outline-offset:3px }
-[data-pin]:active { transform:none }
-[data-pin]:active::after { background:#00000006 }
+[data-pin]:active { transform:none; cursor:grabbing }
 .values { display:contents; pointer-events:none }
 .bullet {
   width:51px; height:51px; flex:none; border-radius:50%; display:grid; place-items:center;
@@ -168,7 +159,6 @@ a { color:light-dark(#1559a7,#82baff) }
   .compact .reverse { right:6px }
 }
 @media(max-width:690px) {
-  #board:not(.compact) .grip { top:16px }
   #board { grid-template-columns:100%; gap:16px }
   .open { padding:16px 19px }
   .reverse { top:17px }
@@ -177,7 +167,6 @@ a { color:light-dark(#1559a7,#82baff) }
   .bullet { width:46px; height:46px; font-size:26px }
 }
 @media(max-width:600px) {
-  #board:not(.compact) .grip { top:11px }
   .open,.compact .open { grid-template-columns:minmax(0,1fr) auto auto; gap:4px 6px; padding:10px 14px 14px }
   .identity,.compact .identity { grid-area:1/1/2/3; padding:0; gap:10px; min-height:44px }
   .reverse,.compact .reverse { position:relative; inset:auto; margin:0; grid-area:1/3; place-self:start end }
@@ -210,8 +199,6 @@ a { color:light-dark(#1559a7,#82baff) }
   .name { font-size:17px }
 }
 @media(max-width:360px) {
-  .compact .open:has(+ .grip:not([hidden])) { padding-left:32px }
-  .compact .grip { width:32px }
   .compact .chip { padding:4px 5px; font-size:11px }
   .compact .identity { gap:5px }
   .bar { gap:2px }

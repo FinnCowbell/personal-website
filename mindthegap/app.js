@@ -53,6 +53,7 @@ function save(key, value) {
 }
 
 let pins = new Set(stored('pins'))
+let customOrder = stored('customOrder') ?? []
 const choices = stored('directions') ?? {}
 let compact = stored('compact') ?? false
 let pinnedOnly = false
@@ -126,10 +127,7 @@ function card(line, existing) {
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h17l-5-5m6 13H4l5 5"/></svg>
         </button>
         <span class="values"></span>
-      </div>
-      <button class="grip" data-move="${id}" aria-label="Reorder ${trainName(line)}. Drag or use arrow keys." hidden>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h.1M15 6h.1M9 12h.1M15 12h.1M9 18h.1M15 18h.1" stroke-width="3.5"/></svg>
-      </button>`
+      </div>`
   }
   const value = minutes(line)
   const planned = usesSchedule(line)
@@ -197,7 +195,7 @@ function card(line, existing) {
   reverse.setAttribute('aria-label',`${trainName(line)}, ${line.bound}. ${reverse.title}`)
   button.setAttribute('aria-label',`Pin ${trainName(line)}, ${line.bound}, ${line.name}`)
   button.ariaPressed = pinned
-  button.title = pinned ? 'Unpin line' : 'Pin line'
+  button.title = `${pinned ? 'Unpin' : 'Pin'} line. Drag or use arrow keys to reorder.`
   const expanded = node.querySelector('.reading')?.ariaExpanded === 'true'
   node.querySelector('.values').innerHTML = values
   const reading = node.querySelector('button.reading')
@@ -244,10 +242,11 @@ function lines() {
 // Ranks change only with new data or a new sort, so switching direction never moves a card.
 let ranking = {}
 function render(movedId) {
+  if ($('board').querySelector('.dragging')) return
   const focused = document.activeElement
   const focusedCard = focused?.closest('#board article')
   const focusedIndex = focusedCard ? [...$('board').children].indexOf(focusedCard) : -1
-  const focusedKind = ['pin','reverse','reading','direction','move'].find(kind=>focused?.dataset[kind])
+  const focusedKind = ['pin','reverse','reading','direction'].find(kind=>focused?.dataset[kind])
   const expanded = focused?.ariaExpanded === 'true'
   if (!pins.size) pinnedOnly = false
   const all = lines()
@@ -259,9 +258,9 @@ function render(movedId) {
   const visible = all.filter(({id,dormant}) => pins.has(id) ||
     (!pinnedOnly && ($('showInactive').checked || !dormant || !variants.has(id))))
   const custom = sort === 'custom'
-  const order = [...pins]
+  const order = [...new Set([...pins,...customOrder,...routes.map(route=>route.id)])]
   visible.sort((a,b) => Number(pins.has(b.id))-Number(pins.has(a.id)) ||
-    (custom && pins.has(a.id) ? order.indexOf(a.id)-order.indexOf(b.id) : ranks.get(a.id)-ranks.get(b.id)))
+    (custom ? order.indexOf(a.id)-order.indexOf(b.id) : ranks.get(a.id)-ranks.get(b.id)))
   $('count').textContent = pins.size
   $('favorites').hidden = !pins.size
   $('favorites').ariaPressed = pinnedOnly
@@ -273,12 +272,11 @@ function render(movedId) {
   if (movedId && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     for (const node of existing.values()) before.set(node,node.getBoundingClientRect())
   }
+  // Measure the dragged card at release, then lay it out without the pointer offset.
+  if (existing.has(movedId)) existing.get(movedId).style.transform = ''
   board.classList.toggle('compact',compact)
   visible.forEach((line,i) => {
     const node = card(line,existing.get(line.id))
-    const grip = node.querySelector('.grip')
-    const hideGrip = !custom || pins.size < 2 || !pins.has(line.id)
-    if (grip.hidden !== hideGrip) grip.hidden = hideGrip
     existing.delete(line.id)
     if (board.children[i] !== node) board.insertBefore(node,board.children[i] ?? null)
   })
@@ -410,7 +408,7 @@ document.addEventListener('pointerdown', event => {
 },true)
 $('board').onclick = event => {
   const target = event.target.closest('button')
-  if (!target || target.matches('[aria-expanded], .grip')) return
+  if (!target || target.matches('[aria-expanded]')) return
   const {pin,reverse} = target.dataset
   if (pin && event.detail && target === dismissingPin) return
   if (reverse) {
@@ -451,7 +449,7 @@ $('about').onclick = () => {
     <p>Whiskers show typical gaps. The dashed line marks the schedule. A box shows the middle 50% of predictions, with a solid line at the median. Without a box, the solid line marks the headline estimate. The scale stops at 40 minutes.</p>
     <p>We match each platform’s first prediction to the nearest scheduled start of a gap, then compare up to the same number of gaps. This accounts for planned changes in frequency. <b>+2 min</b> means trains are two minutes farther apart than scheduled.</p>
     <p><b>Uneven</b> means trains are bunched or the gaps vary widely. <b>Limited data</b> means there are too few predictions for a reliable estimate, so we show and sort by the scheduled interval. Without a timetable, we show the live estimate as <b>Est.</b></p>
-    <p>Swipe a line left or right or tap its arrows to switch direction. Tap a line to pin or unpin it. Choose Custom pins to drag pinned lines into order. Pins and directions stay on this device.</p>
+    <p>Swipe a line or tap its arrows to switch direction. Tap the line icon to pin or unpin. Drag it or use arrow keys to reorder. Drop at the top to pin, or below the pins to unpin. Choose Custom to return to your saved order.</p>
     <p>Mind the Gap processes MTA data on its own server. Estimates may lag behind real time.</p>
     <p>Install from your browser menu or Share → Add to Home Screen.</p>
     <a href="${linesUrl}" target="_blank" rel="noopener">Open REST API ↗</a>`
@@ -477,14 +475,22 @@ $('sort').onchange = () => {
   render()
 }
 enablePull(refresh,()=>busy)
-enableReorder($('board'), (id,to) => {
-  const order = [...pins]
+enableReorder($('board'), (id,to,pinFirst) => {
+  const order = [...$('board').children].map(node=>node.dataset.id)
   const from = order.indexOf(id)
-  if (from < 0 || from === to || to < 0 || to >= order.length) return
+  if (from === to && !pinFirst) return render(id)
   order.splice(from,1)
   order.splice(to,0,id)
-  pins = new Set(order)
-  save('pins',order)
+  if (to === 0 || to < pins.size) pins.add(id)
+  else pins.delete(id)
+  pins = new Set(order.filter(key=>pins.has(key)))
+  if (!pinnedOnly) {
+    customOrder = [...new Set([...order,...customOrder])]
+    save('customOrder',customOrder)
+  }
+  save('pins',[...pins])
+  $('sort').value = 'custom'
+  save('sort','custom')
   render(id)
   $('orderStatus').textContent = `${id} moved to position ${to+1} of ${order.length}`
 })
