@@ -75,13 +75,14 @@ article { position:relative; transition:border-color .15s }
   width:100%; height:100%; border-radius:21px; padding:21px 22px;
   display:grid; grid-template-columns:1fr auto; text-align:left;
 }
-.identity { gap:13px; justify-content:flex-start; grid-column:1/-1; padding-right:48px; text-align:left }
-.identity::after { content:""; position:absolute; inset:0; border-radius:21px }
-.open:has(.identity[aria-pressed=true]) { background:light-dark(#fff6d9,#221b09) }
-.identity:focus-visible { outline:none }
-.identity:focus-visible::after { outline:3px solid light-dark(#1f62b5,#82baff); outline-offset:3px }
-.identity:active { transform:none }
-.identity:active::after { background:#00000006 }
+.identity { gap:13px; justify-content:flex-start; grid-column:1/-1; padding-right:48px; text-align:left; min-width:0 }
+[data-pin] { flex:none }
+[data-pin]::after { content:""; position:absolute; inset:0; border-radius:21px }
+.open:has([data-pin][aria-pressed=true]) { background:light-dark(#fff6d9,#221b09) }
+[data-pin]:focus-visible { outline:none }
+[data-pin]:focus-visible::after { outline:3px solid light-dark(#1f62b5,#82baff); outline-offset:3px }
+[data-pin]:active { transform:none }
+[data-pin]:active::after { background:#00000006 }
 .values { display:contents; pointer-events:none }
 .bullet {
   width:51px; height:51px; flex:none; border-radius:50%; display:grid; place-items:center;
@@ -98,10 +99,11 @@ article { position:relative; transition:border-color .15s }
 .diamond b { transform:rotate(-45deg) }
 .name { font-weight:950; font-size:18px; letter-spacing:-.45px; line-height:1.2; overflow-wrap:anywhere }
 .bound { text-wrap:pretty }
+.direction { position:relative; min-height:32px; margin:-5px 0; text-align:left; letter-spacing:inherit }
+.direction:active { transform:none }
 small { display:block; color:var(--muted); font-size:14px; font-weight:750; letter-spacing:0; margin-top:3px }
 .reverse { position:absolute; top:23px; right:16px; width:44px; height:44px; border-radius:14px; background:light-dark(#2021260c,#ffffff10) }
-.scale { grid-column:1/-1; position:relative; height:14px; background:light-dark(#e8e9eb,#27272d); border-radius:10px; margin:21px 6px 34px; pointer-events:auto; cursor:pointer }
-.scale::after { content:""; position:absolute; inset:-8px -6px -22px }
+.scale { grid-column:1/-1; position:relative; height:14px; background:light-dark(#e8e9eb,#27272d); border-radius:10px; margin:21px 6px 34px; pointer-events:auto }
 .duration { display:block; height:100%; border-radius:inherit; background:var(--line); box-shadow:inset 0 0 0 1.5px light-dark(color-mix(in srgb,var(--line) 60%,black),color-mix(in srgb,var(--line) 70%,white)) }
 .marker { position:absolute; top:-4px; height:22px; width:3px; margin-left:-1.5px; background:var(--ink); border-radius:3px }
 .ticks { position:absolute; top:18px; width:100%; font-size:12px; color:var(--muted) }
@@ -116,8 +118,7 @@ small { display:block; color:var(--muted); font-size:14px; font-weight:750; lett
 button.reading { display:block; position:relative; justify-self:start; text-align:left; pointer-events:auto }
 button.reading:active { transform:none }
 .unavailable { color:light-dark(#97580b,#f6bc60) }
-.reading .tooltip { left:0; width:min(264px,72vw); line-height:1.45; font-weight:700 }
-.compact .reading .tooltip { left:auto; right:0 }
+#board .tooltip { left:0; width:max-content; max-width:min(240px,72vw); line-height:1.45; font-weight:700; letter-spacing:normal; overflow-wrap:anywhere; white-space:pre-line }
 .chip { font-size:13px; align-self:center; justify-self:end }
 .irregular { color:light-dark(#9b3416,#ffb397); background:light-dark(#ffe7db,#36180e) }
 .limited { color:var(--muted) }
@@ -192,12 +193,11 @@ a { color:light-dark(#1559a7,#82baff) }
   .compact .name small { display:none }
   .compact .reverse { background:none }
   .compact .chip { grid-area:1/2 }
-  .compact .reading { grid-column:1/-1; width:100% }
+  .compact .reading { grid-column:1/-1; width:fit-content; max-width:100% }
   .compact button.reading { display:flex; align-items:baseline; justify-content:flex-start; flex-wrap:wrap; gap:0 5px; min-height:36px }
   .compact .prefix { display:inline; font-size:13px }
   .compact .metric { font-size:24px }
   .compact .reading small { margin-left:auto }
-  .compact .reading .tooltip { left:0; right:auto }
 }
 @media(max-width:440px) {
   .bar img { display:none }

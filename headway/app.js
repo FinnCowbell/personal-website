@@ -86,8 +86,13 @@ function comparison(line) {
 }
 
 function identity(line) {
-  return `<span class="bullet ${line.id.endsWith('X')?'diamond':''}"><b>${line.label}</b></span>
-    <span class="name"><span class="bound"></span><small>${line.name}</small></span>`
+  const {id} = line
+  const direction = uptownRoutes.has(id) ?
+    `<button class="direction" data-direction="${id}" aria-expanded="false" aria-controls="to-${id}" aria-describedby="to-${id}">
+      <span class="bound"></span><span class="tooltip" id="to-${id}"></span>
+    </button>` : '<span class="bound"></span>'
+  return `<button data-pin="${id}"><span class="bullet ${id.endsWith('X')?'diamond':''}"><b>${line.label}</b></span></button>
+    <span class="name">${direction}<small>${line.name}</small></span>`
 }
 
 const rendered = new WeakMap()
@@ -102,7 +107,7 @@ function card(line, existing) {
     node.setAttribute('aria-label',`${trainName(line)}, ${line.name}`)
     node.style.setProperty('--line',`#${color}`)
     node.innerHTML = `<div class="open">
-        <button class="identity" data-pin="${id}">${identity(line)}</button>
+        <div class="identity">${identity(line)}</div>
         <button class="reverse" data-reverse="${id}">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h17l-5-5m6 13H4l5 5"/></svg>
         </button>
@@ -126,34 +131,26 @@ function card(line, existing) {
   if (!data) caption = connection === 'updating' ? 'Checking service…' : 'Unavailable'
   else if (inactive(line)) {
     caption = current ? 'No service next hour' : 'No service at last update'
-    hint = current ? 'No trains are scheduled or predicted in this direction in the next hour.' :
-      'At the last update, no trains were scheduled or predicted for the following hour. Current service is unknown.'
+    hint = current ? 'No trains scheduled or predicted for the next hour.' : 'Current service is unknown.'
   } else if (liveMinutes && planned) {
-    hint = `Too few predictions for a reliable estimate. Showing the timetable: ${scheduledMinutes} min between trains, not time to arrival.`
-    hint += ` ${current?'Live':'Saved'} estimate: ${liveMinutes} min`
-    if (low && low !== high) hint += `, with gaps of ${low}–${high} min`
-    hint += `, from ${line.samples} platform${line.samples===1?'':'s'}.`
+    hint = `Too few predictions for a reliable ${liveMinutes} min estimate.`
   } else if (liveMinutes) {
-    hint = `${current?'Predicted':'Saved'} spacing: ${liveMinutes} min between trains, not time to arrival.`
-    if (low && low !== high) hint += ` Typical gaps: ${low}–${high} min.`
-    if (line.irregular) hint += ' Short gaps are followed by longer waits.'
-    if (line.lowConfidence) hint += ' Few predictions are available.'
-    hint += scheduledMinutes ? ` Scheduled: ${scheduledMinutes} min.` : ' No matching timetable.'
-    hint += ` Based on ${line.samples} platform${line.samples===1?'':'s'}.`
+    if (low && low !== high) hint = `Typical gaps: ${low}–${high} min.`
+    else if (line.lowConfidence) hint = 'Based on limited predictions.'
+    if (hint) hint += '\n'
+    hint += scheduledMinutes ? `Scheduled: ${scheduledMinutes} min.` : 'No matching timetable.'
   } else {
     if (scheduledMinutes) {
-      hint = 'Not enough data. Showing the expected interval between trains from the MTA timetable, not a live arrival time.'
+      hint = 'Timetable only. No live estimate available.'
     } else {
       caption = feedTime ? 'Not enough data' : 'Data unavailable'
       hint = feedTime ? 'Too few trains to estimate an interval.' : 'Live data is unavailable right now.'
     }
   }
-  if (combined) {
-    hint = `Combines trains to all these destinations. Trains to just one may run less often. ${hint}`
+  if (planned && scheduledGaps?.length > 1) {
+    hint += ` ${current?'Next gaps':'Saved gaps'}: ${scheduledGaps.join(', ')} min.`
   }
-  if (scheduledMinutes && scheduledGaps?.length > 1) {
-    hint += ` ${current?'Next scheduled gaps':'Scheduled gaps at last update'}: ${scheduledGaps.join(', ')} min.`
-  }
+  if (combined && !uptownRoutes.has(id)) hint += ' Individual branches may run less often.'
   const tag = hint ? 'button' : 'span'
   const label = [value ? `${prefix} ${value} min` : 'No interval',caption].filter(Boolean).join(', ')
   const values = `
@@ -169,13 +166,19 @@ function card(line, existing) {
       </${tag}>
       ${comparison(line)}`
   const pinned = pins.has(id)
-  const terminals = line.destinations?.join(' / ')
+  const terminals = line.destinations?.join('\n')
   const state = `${line.bound}/${line.otherBound}/${terminals}/${pinned}/${values}`
   if (rendered.get(node) === state) return node
   rendered.set(node,state)
-  const button = node.querySelector('.identity')
+  const button = node.querySelector('[data-pin]')
   node.classList.toggle('multiple',line.destinations?.length > 1 && !uptownRoutes.has(id))
   node.querySelector('.bound').textContent = line.bound
+  const direction = node.querySelector('.direction')
+  if (direction) {
+    direction.setAttribute('aria-label',line.bound)
+    direction.querySelector('.tooltip').textContent = terminals ?
+      `${terminals}${combined?'\nEach branch may run less often.':''}` : 'Destination unavailable'
+  }
   const reverse = node.querySelector('.reverse')
   reverse.title = `Switch direction: ${line.otherBound}`
   reverse.setAttribute('aria-label',`${trainName(line)}, ${line.bound}. ${reverse.title}`)
@@ -185,7 +188,6 @@ function card(line, existing) {
   const expanded = node.querySelector('.reading')?.ariaExpanded === 'true'
   node.querySelector('.values').innerHTML = values
   const reading = node.querySelector('button.reading')
-  if (reading && terminals) reading.querySelector('.tooltip').prepend(`To ${terminals}. `)
   if (reading && expanded) reading.ariaExpanded = true
   return node
 }
@@ -232,7 +234,7 @@ function render(movedId) {
   const focused = document.activeElement
   const focusedCard = focused?.closest('#board article')
   const focusedIndex = focusedCard ? [...$('board').children].indexOf(focusedCard) : -1
-  const focusedKind = ['pin','reverse','reading','move'].find(kind=>focused?.dataset[kind])
+  const focusedKind = ['pin','reverse','reading','direction','move'].find(kind=>focused?.dataset[kind])
   const expanded = focused?.ariaExpanded === 'true'
   if (!pins.size) pinnedOnly = false
   const all = lines()
@@ -293,9 +295,9 @@ function render(movedId) {
     // Replacing or moving a focused control drops focus. If its card is gone, use its neighbor.
     const next = focusedCard.isConnected ? focusedCard : board.children[Math.min(focusedIndex,board.children.length-1)]
     const target = (next === focusedCard && next.querySelector(`[data-${focusedKind}]:not([hidden])`)) ||
-      next?.querySelector('.identity') || $('options')
+      next?.querySelector('[data-pin]') || $('options')
     target.focus({preventScroll:true})
-    if (expanded && target.matches('.reading')) target.ariaExpanded = true
+    if (expanded && target.matches('[aria-expanded]')) target.ariaExpanded = true
   }
   const live = connection === 'ready' && isFresh() && data.lines.some(({directions})=>directions.N.liveMinutes || directions.S.liveMinutes)
   const failed = connection === 'offline' || connection === 'failed'
@@ -321,24 +323,25 @@ function render(movedId) {
 // Opens below the reading, or above when there is no room, clear of the sticky notice.
 function placeTooltips() {
   const gap = 8
-  for (const trigger of document.querySelectorAll('button.reading:is(:hover,[aria-expanded=true])')) {
+  for (const trigger of document.querySelectorAll('#board button[aria-expanded]:is(:hover,[aria-expanded=true])')) {
     const tooltip = trigger.querySelector('.tooltip')
     const box = trigger.getBoundingClientRect()
-    const {height} = tooltip.getBoundingClientRect()
+    const {height,width} = tooltip.getBoundingClientRect()
+    tooltip.style.left = `${Math.max(gap,Math.min(box.left,innerWidth-width-gap))-box.left}px`
     let y = box.bottom
     // Once its reading scrolls away, the tooltip goes with it.
     if (height && box.bottom > 0 && box.top < innerHeight) {
       const inset = (node,side) => parseFloat(getComputedStyle(node)[side])
       const top = gap + Math.max(inset(document.querySelector('header'),'paddingTop'),$('notice').getBoundingClientRect().bottom)
       const bottom = innerHeight - gap - inset(document.body,'paddingBottom')
-      if (y+height > bottom && box.top-height >= top) y = box.top-height
+      if ((trigger.matches('.direction') || y+height > bottom) && box.top-height >= top) y = box.top-height
       y = Math.max(top,Math.min(y,bottom-height))
     }
     tooltip.style.top = `${y-box.top}px`
   }
 }
 document.addEventListener('pointerover', event => {
-  if (event.target.closest('button.reading')) placeTooltips()
+  if (event.target.closest('#board button[aria-expanded]')) placeTooltips()
 })
 window.addEventListener('scroll',placeTooltips,{passive:true})
 window.addEventListener('resize',placeTooltips)
@@ -390,18 +393,11 @@ async function refresh() {
 
 let dismissingPin
 document.addEventListener('pointerdown', event => {
-  dismissingPin = document.querySelector('.reading[aria-expanded=true]') && event.target.closest('[data-pin]')
+  dismissingPin = document.querySelector('#board [aria-expanded=true]') && event.target.closest('[data-pin]')
 },true)
 $('board').onclick = event => {
-  const scale = event.target.closest('.scale')
-  if (scale) {
-    const reading = scale.closest('article').querySelector('button.reading')
-    reading?.focus({preventScroll:true})
-    reading?.click()
-    return
-  }
   const target = event.target.closest('button')
-  if (!target || target.matches('.reading, .grip')) return
+  if (!target || target.matches('[aria-expanded], .grip')) return
   const {pin,reverse} = target.dataset
   if (pin && event.detail && target === dismissingPin) return
   if (reverse) {
@@ -437,7 +433,7 @@ $('about').onclick = () => {
   dialog.setAttribute('aria-labelledby','detailsTitle')
   $('details').innerHTML = `<h2 id="detailsTitle">About Mind the Gap</h2>
     <p>Mind the Gap estimates how often NYC subway trains run, not how long until the next train arrives.</p>
-    <p>Every 30 seconds, we check MTA predictions for the next hour. We average up to three gaps at each platform and show the median for your direction. Tap the frequency or bar for the typical range and timetable.</p>
+    <p>Every 30 seconds, we check MTA predictions for the next hour. We average up to three gaps at each platform and show the median for your direction. Tap the frequency for spacing and schedule details. Tap Uptown or Downtown for destinations.</p>
     <p><b>Combined</b> means the interval counts trains to more than one destination. Trains to just one of them may run less often.</p>
     <p>Bars show minutes between trains. The vertical mark shows the scheduled interval. Both stop at 40 minutes, but the numbers show the full interval.</p>
     <p>We match each platform’s first prediction to the nearest scheduled start of a gap, then compare up to the same number of gaps. This accounts for planned changes in frequency. <b>+2 min</b> means trains are two minutes farther apart than scheduled.</p>
